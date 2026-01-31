@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Video Authenticity Verification</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <div class="bg"></div>
+
+  <main class="app">
+    <section class="card">
+      <header>
+        <h1>Video Authenticity Check</h1>
+        <p>Secure verification of insurance claim videos</p>
+      </header>
+
+      <form id="verifyForm">
+        <div class="field">
+          <label>Evidence Session ID</label>
+          <input
+            type="text"
+            id="sessionId"
+            placeholder="Enter original session ID"
+            required
+          />
+        </div>
+
+        <div class="field">
+          <label>Claim Video</label>
+          <input
+            type="file"
+            id="videoFile"
+            accept="video/*"
+            required
+          />
+        </div>
+
+        <button type="submit">
+          Verify Authenticity
+        </button>
+      </form>
+
+      <div id="loading" class="loading hidden">
+        <div class="pulse"></div>
+        <span>Analyzing video integrity…</span>
+      </div>
+
+      <div id="result" class="result hidden">
+        <div id="badge" class="badge"></div>
+        <h2 id="verdict"></h2>
+        <p id="percentage"></p>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,98 +1,144 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { CameraView, useCameraPermissions } from "expo-camera";
+import * as Crypto from "expo-crypto";
+import { useEffect, useRef, useState } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { supabase } from "../_supabase/client";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function TabHomeScreen() {
+  const [permission, requestPermission] = useCameraPermissions();
+  const [isRecording, setIsRecording] = useState(false);
+  const [chunkCount, setChunkCount] = useState(0);
 
-export default function HomeScreen() {
+  // session & chunk refs
+  const sessionIdRef = useRef<string>("");
+  const sessionStartRef = useRef<number>(0);
+  const chunkIndexRef = useRef<number>(1);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
+
+  // permissions
+  useEffect(() => {
+    if (!permission) requestPermission();
+  }, [permission]);
+
+  // rotate session every 1 hour
+  const rotateSessionIfNeeded = async () => {
+    const ONE_HOUR = 60 * 60 * 1000;
+
+    if (Date.now() - sessionStartRef.current >= ONE_HOUR) {
+      await supabase
+        .from("video_sessions")
+        .update({ ended_at: new Date().toISOString() })
+        .eq("session_id", sessionIdRef.current);
+
+      sessionIdRef.current = Crypto.randomUUID();
+      sessionStartRef.current = Date.now();
+      chunkIndexRef.current = 1;
+
+      await supabase.from("video_sessions").insert({
+        session_id: sessionIdRef.current,
+        started_at: new Date().toISOString(),
+      });
+    }
+  };
+
+  // start logical recording
+  const startRecording = async () => {
+    sessionIdRef.current = Crypto.randomUUID();
+    sessionStartRef.current = Date.now();
+    chunkIndexRef.current = 1;
+    setChunkCount(0);
+    setIsRecording(true);
+
+    await supabase.from("video_sessions").insert({
+      session_id: sessionIdRef.current,
+      started_at: new Date().toISOString(),
+    });
+
+    timerRef.current = setInterval(async () => {
+      await rotateSessionIfNeeded();
+
+      await supabase.from("video_chunks").insert({
+        session_id: sessionIdRef.current,
+        chunk_index: chunkIndexRef.current,
+        duration_sec: 3,
+      });
+
+      chunkIndexRef.current += 1;
+      setChunkCount(prev => prev + 1);
+    }, 3000);
+  };
+
+  // stop logical recording
+  const stopRecording = async () => {
+    setIsRecording(false);
+
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+
+    await supabase
+      .from("video_sessions")
+      .update({ ended_at: new Date().toISOString() })
+      .eq("session_id", sessionIdRef.current);
+  };
+
+  if (!permission) return <Text>Requesting permissions…</Text>;
+  if (!permission.granted) return <Text>No camera access</Text>;
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <View style={styles.container}>
+      {/* Camera preview ONLY */}
+      <CameraView style={styles.camera} facing="back" />
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      <View style={styles.infoPanel}>
+        <Text style={styles.infoText}>
+          Session: {sessionIdRef.current.slice(0, 8)}
+        </Text>
+        <Text style={styles.infoText}>
+          Chunks sent: {chunkCount}
+        </Text>
+        <Text style={styles.infoText}>
+          Status: {isRecording ? "RECORDING" : "STOPPED"}
+        </Text>
+      </View>
+
+      <View style={styles.buttonWrapper}>
+        <TouchableOpacity
+          onPress={isRecording ? stopRecording : startRecording}
+          style={[
+            styles.recordButton,
+            { backgroundColor: isRecording ? "#e53935" : "#43a047" },
+          ]}
+        />
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: { flex: 1, backgroundColor: "black" },
+  camera: { flex: 1 },
+  infoPanel: {
+    position: "absolute",
+    top: 40,
+    left: 12,
+    right: 12,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    padding: 10,
+    borderRadius: 8,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  infoText: { color: "white", fontSize: 13 },
+  buttonWrapper: {
+    position: "absolute",
+    bottom: 40,
+    alignSelf: "center",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  recordButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    borderWidth: 4,
+    borderColor: "white",
   },
 });
